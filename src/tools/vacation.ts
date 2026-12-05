@@ -1,7 +1,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { McpToolError, confirmTokenParam, confirmWrite, minifiedResult, toolAnnotations, writeFileSafe } from '@chrischall/mcp-utils';
+import { McpToolError, confirmTokenParam, confirmWrite, messageOf, minifiedResult, toolAnnotations, writeFileSafe } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { AlexaClient } from '../client.js';
 import { homeMeta } from './hints.js';
@@ -50,7 +50,7 @@ async function loadSnapshot(path: string): Promise<Snapshot> {
     return { version: 1, thermostats: parsed.thermostats ?? {} };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, thermostats: {} };
-    throw new McpToolError(`The vacation-mode snapshot at ${path} is unreadable: ${(err as Error).message}.`, {
+    throw new McpToolError(`The vacation-mode snapshot at ${path} is unreadable: ${messageOf(err)}.`, {
       hint: 'It holds the thermostat settings to restore; fix or remove it by hand.',
     });
   }
@@ -207,7 +207,7 @@ export function registerVacationTools(server: McpServer, client: AlexaClient): v
           // Enabling: nothing changed reliably enough to restore — drop the entry so a retry is not refused.
           // (A failure after a mode change on restore keeps the entry, so a later disable can try again.)
           if (enabled) delete snap.thermostats[p.entity.id];
-          results.push({ ...row, ok: false, error: (err as Error).message });
+          results.push({ ...row, ok: false, error: messageOf(err) });
         }
       }
       await saveSnapshot(path, snap);

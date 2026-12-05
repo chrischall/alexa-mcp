@@ -86,8 +86,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function setup() {
-  const remote = fakeRemote(HANDLERS);
+async function setup(handlers: Handlers = HANDLERS) {
+  const remote = fakeRemote(handlers);
   const client = new AlexaClient({
     env: { HOME: dir, ALEXA_STATE_DIR: dir, ALEXA_REGISTRATION: JSON.stringify(REGISTRATION) },
     factory: remote.factory,
@@ -251,6 +251,24 @@ describe('alexa_list_alarms_reminders view: brief', () => {
     expect(later).toEqual(['Alarm on Kitchen Echo — 2026-10-08T06:30 — on, repeats']);
     expect(open).toContain('n-alarm');
     expect(before).not.toContain('n-alarm');
+  });
+
+  it('flattens a multi-line label and escapes a title that would read as a note (brief contract)', async () => {
+    const h = await setup({
+      getDevices: () => ({ devices: DEVICES }),
+      getNotifications: () => ({
+        notifications: [
+          { id: 'n-ml', type: 'Reminder', status: 'ON', reminderLabel: 'buy\nmilk\t now', deviceSerialNumber: 'G0001', originalDate: '2026-10-09', originalTime: '09:00:00.000' },
+          { id: 'n-note', type: '-- none', status: 'ON', deviceSerialNumber: 'G0001', originalDate: '2026-10-09', originalTime: '10:00:00.000' },
+        ],
+      }),
+    });
+    const lines = briefLines(await h.callTool('alexa_list_alarms_reminders', { view: 'brief' }));
+    await h.close();
+    expect(lines).toEqual([
+      'Reminder: buy milk now on Kitchen Echo — 2026-10-09T09:00 — on',
+      '\\-- none on Kitchen Echo — 2026-10-09T10:00 — on',
+    ]);
   });
 
   it('refuses a date it cannot read', async () => {

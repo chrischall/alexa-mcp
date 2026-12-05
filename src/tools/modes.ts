@@ -1,13 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { McpToolError, confirmTokenParam, confirmWrite, minifiedResult, toolAnnotations } from '@chrischall/mcp-utils';
+import { McpToolError, confirmTokenParam, confirmWrite, messageOf, minifiedResult, toolAnnotations, type JsonRecord } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { AlexaClient } from '../client.js';
 import { homeMeta } from './hints.js';
 import { GARAGE_INSTANCE, isGarageDoor, modeInstances, parseCapabilityStates } from '../views.js';
 import { WRITE_SUFFIX } from './common.js';
 import { findEntity } from './smarthome.js';
-
-type Rec = Record<string, unknown>;
 
 interface ModeOption {
   value: string;
@@ -23,9 +21,9 @@ interface ModeController {
 
 /** `resources.friendlyNames[]` → the first `value.text`, else the first `value.assetId`. */
 function friendlyName(resources: unknown): string | null {
-  const list = ((resources ?? {}) as Rec).friendlyNames;
+  const list = ((resources ?? {}) as JsonRecord).friendlyNames;
   if (!Array.isArray(list)) return null;
-  const values = list.map((n) => ((n ?? {}) as Rec).value as Rec | undefined);
+  const values = list.map((n) => ((n ?? {}) as JsonRecord).value as JsonRecord | undefined);
   const text = values.find((v) => typeof v?.text === 'string')?.text;
   const asset = values.find((v) => typeof v?.assetId === 'string')?.assetId;
   return (text ?? asset ?? null) as string | null;
@@ -37,9 +35,9 @@ async function resolve(client: AlexaClient, target: string) {
   const entity = findEntity(all, target);
   const raw = all.find((e) => String(e.id) === entity.id) ?? {};
   const endpoint = (await client.listSmartHomeEndpoints()).find(
-    (ep) => ((ep.legacyAppliance ?? {}) as Rec).entityId === entity.id,
+    (ep) => ((ep.legacyAppliance ?? {}) as JsonRecord).entityId === entity.id,
   );
-  const legacy = (endpoint?.legacyAppliance ?? {}) as Rec;
+  const legacy = (endpoint?.legacyAppliance ?? {}) as JsonRecord;
   return { entity, raw, legacy };
 }
 
@@ -49,11 +47,11 @@ async function resolve(client: AlexaClient, target: string) {
  * same instance) when the endpoint declares them. Current values need a state
  * read and are filled only when `states` is given.
  */
-function controllers(raw: Rec, legacy: Rec, states?: ReturnType<typeof parseCapabilityStates>): ModeController[] {
-  const caps = Array.isArray(legacy.capabilities) ? (legacy.capabilities as Rec[]) : [];
+function controllers(raw: JsonRecord, legacy: JsonRecord, states?: ReturnType<typeof parseCapabilityStates>): ModeController[] {
+  const caps = Array.isArray(legacy.capabilities) ? (legacy.capabilities as JsonRecord[]) : [];
   return modeInstances(raw).map((instance) => {
     const cap = caps.find((c) => c.interfaceName === 'Alexa.ModeController' && String(c.instance) === instance);
-    const supported = (((cap?.configuration ?? {}) as Rec).supportedModes ?? []) as Rec[];
+    const supported = (((cap?.configuration ?? {}) as JsonRecord).supportedModes ?? []) as JsonRecord[];
     const options = Array.isArray(supported)
       ? supported.map((m) => ({ value: String(m.value), name: friendlyName(m.modeResources) }))
       : [];
@@ -259,7 +257,7 @@ export function registerModeTools(server: McpServer, client: AlexaClient): void 
       try {
         await client.controlSmartHome(entity.id, parameters, 'APPLIANCE');
       } catch (err) {
-        throw new McpToolError((err as Error).message, {
+        throw new McpToolError(messageOf(err), {
           hint: 'This lock may require unlocking in the Alexa app (Amazon can ask for a voice PIN), or it may be offline.',
           cause: err,
         });
