@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.4.2](https://github.com/chrischall/alexa-mcp/compare/v0.4.1...v0.4.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#49](https://github.com/chrischall/alexa-mcp/issues/49)) ([5176776](https://github.com/chrischall/alexa-mcp/commit/51767766b1aab0b774800474fde5815b222d378a))
+* **deps:** Bump @chrischall/mcp-utils from 3.4.0 to 3.7.2 in the production-dependencies group ([#41](https://github.com/chrischall/alexa-mcp/issues/41)) ([60af97b](https://github.com/chrischall/alexa-mcp/commit/60af97b0bda77c0cd27dc5ee07da605cac29431f))
+* **deps:** Bump @chrischall/mcp-utils from 3.7.2 to 3.9.0 in the production-dependencies group ([#43](https://github.com/chrischall/alexa-mcp/issues/43)) ([54844ee](https://github.com/chrischall/alexa-mcp/commit/54844eede839cfd44ddd6c7a1afe5eabdcafbb65))
+* **deps:** Bump http-proxy-middleware from 2.0.10 to 2.0.12 in the security group across 1 directory ([#47](https://github.com/chrischall/alexa-mcp/issues/47)) ([c57d185](https://github.com/chrischall/alexa-mcp/commit/c57d18583a91c8922deaa6c26ab7f97d44660e13))
+* **deps:** Bump the security group across 1 directory with 2 updates ([d83bdb4](https://github.com/chrischall/alexa-mcp/commit/d83bdb422bbae175eef8b4d4e90ad7f915549c7b))
+
 ## [0.4.1](https://github.com/chrischall/alexa-mcp/compare/v0.4.0...v0.4.1) (2026-11-04)
 
 
