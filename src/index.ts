@@ -6,7 +6,7 @@
  * the first tool call) and every served connection shares one Alexa session.
  */
 
-import { runMcp } from '@chrischall/mcp-utils';
+import { messageOf, runMcp } from '@chrischall/mcp-utils';
 import { client } from './client.js';
 import { TOOL_REGISTRARS } from './registrars.js';
 import { VERSION } from './version.js';
@@ -17,7 +17,7 @@ if (process.argv[2] === 'login') {
     await runLogin(process.argv.slice(3));
     process.exit(0);
   } catch (err) {
-    console.error(`[alexa-mcp] Sign-in failed: ${(err as Error).message ?? err}`);
+    console.error(`[alexa-mcp] Sign-in failed: ${messageOf(err)}`);
     process.exit(1);
   }
 } else {

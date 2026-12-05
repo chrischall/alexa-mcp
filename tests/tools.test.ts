@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createTestHarness, parseToolResult } from '@chrischall/mcp-utils/test';
+import { callConfirmed, createTestHarness, parseToolResult, textOf } from '@chrischall/mcp-utils/test';
 import { AlexaClient } from '../src/client.js';
 import { TOOL_REGISTRARS } from '../src/registrars.js';
 import { DEVICES, REGISTRATION, type Handlers, fakeRemote } from './fakes.js';
@@ -182,14 +182,7 @@ async function setup(handlers: Handlers = HANDLERS, registration: string | null 
   return { harness, remote, writes };
 }
 
-const text = (r: { content?: unknown }) => ((r.content as { text: string }[])[0]?.text ?? '');
 
-/** Phase 1 (preview + token, no write) then phase 2 (write). Returns the phase-2 result. */
-async function confirmed(harness: Awaited<ReturnType<typeof setup>>['harness'], tool: string, args: Record<string, unknown>) {
-  const preview = parseToolResult<{ status: string; confirmToken: string }>(await harness.callTool(tool, args));
-  expect(preview.status).toBe('confirmation-required');
-  return harness.callTool(tool, { ...args, confirmToken: preview.confirmToken });
-}
 
 const EXPECTED_TOOLS = [
   'alexa_healthcheck',
@@ -335,15 +328,15 @@ describe('reads', () => {
   it('alexa_get_list_items fences item text as untrusted and hides completed items by default', async () => {
     const { harness } = await setup();
     const result = await harness.callTool('alexa_get_list_items', { list: 'shopping' });
-    expect(text(result)).toMatch(/untrusted/i);
-    expect(text(result)).toContain('milk');
-    expect(text(result)).not.toContain('eggs');
+    expect(textOf(result)).toMatch(/untrusted/i);
+    expect(textOf(result)).toContain('milk');
+    expect(textOf(result)).not.toContain('eggs');
     await harness.close();
   });
 
   it('alexa_list_alarms_reminders filters by type and on/off, naming devices', async () => {
     const { harness } = await setup();
-    const out = text(await harness.callTool('alexa_list_alarms_reminders', { type: 'Alarm' }));
+    const out = textOf(await harness.callTool('alexa_list_alarms_reminders', { type: 'Alarm' }));
     expect(out).toContain('06:30');
     expect(out).not.toContain('07:00');
     expect(out).toContain('Kitchen Echo');
@@ -359,7 +352,7 @@ describe('reads', () => {
 
   it('alexa_session_status without a registration explains how to sign in', async () => {
     const { harness } = await setup(HANDLERS, null);
-    expect(text(await harness.callTool('alexa_session_status'))).toContain('alexa-mcp login');
+    expect(textOf(await harness.callTool('alexa_session_status'))).toContain('alexa-mcp login');
     await harness.close();
   });
 
@@ -367,7 +360,7 @@ describe('reads', () => {
     const { harness } = await setup(HANDLERS, null);
     const result = await harness.callTool('alexa_list_devices');
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain('alexa-mcp login');
+    expect(textOf(result)).toContain('alexa-mcp login');
     await harness.close();
   });
 
@@ -410,7 +403,7 @@ describe('browser sign-in', () => {
     const { loginId } = parseToolResult<{ loginId: string }>(await harness.callTool('alexa_begin_login'));
     const result = await harness.callTool('alexa_finish_login', { loginId, redirectUrl: 'https://evil.example/ap/maplanding?openid.oa2.authorization_code=ANklqRAcZUpKpQgw' });
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/not Amazon/);
+    expect(textOf(result)).toMatch(/not Amazon/);
     await harness.close();
   });
 });
@@ -432,7 +425,7 @@ describe('confirm-gated writes', () => {
     const { harness, writes } = await setup();
     const { confirmToken } = parseToolResult<{ confirmToken: string }>(await harness.callTool('alexa_speak', { devices: ['Kitchen Echo'], text: 'hello' }));
     const result = await harness.callTool('alexa_speak', { devices: ['Kitchen Echo'], text: 'something else', confirmToken });
-    expect(text(result)).toContain('DRAFT_CHANGED');
+    expect(textOf(result)).toContain('DRAFT_CHANGED');
     expect(writes('sendSequenceCommand')).toHaveLength(0);
     await harness.close();
   });
@@ -440,7 +433,7 @@ describe('confirm-gated writes', () => {
   it('an announcement to several devices resolves them all from one device-list fetch (fleet-audit#1206)', async () => {
     const { harness, remote } = await setup();
     const before = remote.calls.filter((c) => c.method === 'getDevices').length;
-    await confirmed(harness, 'alexa_speak', { devices: ['G0001', 'G0002', 'Living Room TV'], text: 'hi', mode: 'announce' });
+    await callConfirmed(harness, 'alexa_speak', { devices: ['G0001', 'G0002', 'Living Room TV'], text: 'hi', mode: 'announce' });
     expect(remote.calls.filter((c) => c.method === 'getDevices').length - before).toBe(1);
     await harness.close();
   });
@@ -449,15 +442,15 @@ describe('confirm-gated writes', () => {
     const { harness, writes } = await setup();
     const refused = await harness.callTool('alexa_speak', { devices: ['G0001', 'G0002'], text: 'hi' });
     expect(refused.isError).toBe(true);
-    await confirmed(harness, 'alexa_speak', { devices: ['G0001', 'G0002'], text: 'hi', mode: 'announce' });
+    await callConfirmed(harness, 'alexa_speak', { devices: ['G0001', 'G0002'], text: 'hi', mode: 'announce' });
     expect(writes('sendSequenceCommand').at(-1)?.args).toEqual([['G0001', 'G0002'], 'announcement', 'hi']);
     await harness.close();
   });
 
   it('alexa_set_volume and alexa_playback act on the resolved device', async () => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_set_volume', { device: 'kitchen echo', volume: 20 });
-    await confirmed(harness, 'alexa_playback', { device: 'G0002', command: 'pause' });
+    await callConfirmed(harness, 'alexa_set_volume', { device: 'kitchen echo', volume: 20 });
+    await callConfirmed(harness, 'alexa_playback', { device: 'G0002', command: 'pause' });
     expect(writes('sendSequenceCommand').map((c) => c.args)).toEqual([['G0001', 'volume', 20]]);
     expect(writes('sendCommand').map((c) => c.args)).toEqual([['G0002', 'pause', null]]);
     await harness.close();
@@ -465,7 +458,7 @@ describe('confirm-gated writes', () => {
 
   it('alexa_run_routine finds a routine by trigger phrase and defaults to an online speaker', async () => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_run_routine', { routine: 'good morning' });
+    await callConfirmed(harness, 'alexa_run_routine', { routine: 'good morning' });
     const call = writes('executeAutomationRoutine')[0];
     expect(call.args[0]).toBe('G0001');
     expect((call.args[1] as { automationId: string }).automationId).toBe('r-morning');
@@ -476,34 +469,34 @@ describe('confirm-gated writes', () => {
     const { harness } = await setup();
     const result = await harness.callTool('alexa_run_routine', { routine: 'party' });
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain('Bedtime');
+    expect(textOf(result)).toContain('Bedtime');
     await harness.close();
   });
 
   it('alexa_control_smart_home sends brightness and refuses unsupported actions', async () => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_control_smart_home', { target: 'porch', action: 'setBrightness', brightness: 30 });
+    await callConfirmed(harness, 'alexa_control_smart_home', { target: 'porch', action: 'setBrightness', brightness: 30 });
     expect(writes('executeSmarthomeDeviceAction')[0].args).toEqual([['e-porch'], { action: 'setBrightness', brightness: 30 }, 'APPLIANCE']);
     const unsupported = await harness.callTool('alexa_control_smart_home', { target: 'Movie Time', action: 'turnOff' });
-    expect(text(unsupported)).toContain('sceneActivate');
+    expect(textOf(unsupported)).toContain('sceneActivate');
     const missing = await harness.callTool('alexa_control_smart_home', { target: 'porch', action: 'setBrightness' });
-    expect(text(missing)).toContain('brightness');
+    expect(textOf(missing)).toContain('brightness');
     await harness.close();
   });
 
   it('alexa_add_list_item adds to the resolved list', async () => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_add_list_item', { list: 'shopping', item: 'oat milk' });
+    await callConfirmed(harness, 'alexa_add_list_item', { list: 'shopping', item: 'oat milk' });
     expect(writes('addListItem')[0].args).toEqual(['l-shop', { value: 'oat milk' }]);
     await harness.close();
   });
 
   it('alexa_remove_list_item passes the version and refuses an ambiguous name', async () => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_remove_list_item', { list: 'shopping', item: 'Milk' });
+    await callConfirmed(harness, 'alexa_remove_list_item', { list: 'shopping', item: 'Milk' });
     expect(writes('deleteListItem')[0].args).toEqual(['l-shop', 'i-1', { version: 4 }]);
     const ambiguous = await harness.callTool('alexa_remove_list_item', { list: 'shopping', item: 'bread' });
-    expect(text(ambiguous)).toContain('item id');
+    expect(textOf(ambiguous)).toContain('item id');
     await harness.close();
   });
 });
@@ -602,14 +595,14 @@ describe('thermostat', () => {
 
   it('HEAT mode uses the single targetTemperature form', async () => {
     const { harness, writes } = await setup({ ...HANDLERS, querySmarthomeDevices: stateHandler(HEAT_STATES) });
-    await confirmed(harness, 'alexa_set_thermostat', { target: 'thermostat', temperature: 70 });
+    await callConfirmed(harness, 'alexa_set_thermostat', { target: 'thermostat', temperature: 70 });
     expect(sent(writes)).toEqual([[['e-thermo'], { action: 'setTargetTemperature', 'targetTemperature.value': 70, 'targetTemperature.scale': 'fahrenheit' }, 'APPLIANCE']]);
     await harness.close();
   });
 
   it('sets the mode with setThermostatMode', async () => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_set_thermostat', { target: 'thermostat', mode: 'COOL' });
+    await callConfirmed(harness, 'alexa_set_thermostat', { target: 'thermostat', mode: 'COOL' });
     expect(sent(writes)).toEqual([[['e-thermo'], { action: 'setThermostatMode', 'thermostatMode.value': 'COOL' }, 'APPLIANCE']]);
     await harness.close();
   });
@@ -618,21 +611,21 @@ describe('thermostat', () => {
     const { harness, writes } = await setup();
     const result = await harness.callTool('alexa_set_thermostat', { target: 'thermostat', upper: 95 });
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/60.*90/);
+    expect(textOf(result)).toMatch(/60.*90/);
     expect(sent(writes)).toHaveLength(0);
     await harness.close();
   });
 
   it('refuses a single temperature in AUTO mode, and lower >= upper', async () => {
     const { harness } = await setup();
-    expect(text(await harness.callTool('alexa_set_thermostat', { target: 'thermostat', temperature: 70 }))).toMatch(/lower.*upper/i);
-    expect(text(await harness.callTool('alexa_set_thermostat', { target: 'thermostat', lower: 78 }))).toMatch(/below/i);
+    expect(textOf(await harness.callTool('alexa_set_thermostat', { target: 'thermostat', temperature: 70 }))).toMatch(/lower.*upper/i);
+    expect(textOf(await harness.callTool('alexa_set_thermostat', { target: 'thermostat', lower: 78 }))).toMatch(/below/i);
     await harness.close();
   });
 
   it('refuses a device that is not a thermostat, and a call with nothing to change', async () => {
     const { harness } = await setup();
-    expect(text(await harness.callTool('alexa_set_thermostat', { target: 'porch', temperature: 70 }))).toMatch(/not a thermostat/i);
+    expect(textOf(await harness.callTool('alexa_set_thermostat', { target: 'porch', temperature: 70 }))).toMatch(/not a thermostat/i);
     expect((await harness.callTool('alexa_set_thermostat', { target: 'thermostat' })).isError).toBe(true);
     await harness.close();
   });
@@ -641,14 +634,14 @@ describe('thermostat', () => {
 describe('light colour, and no lock control', () => {
   it('setColor / setColorTemperature send the named colour', async () => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_control_smart_home', { target: 'desk lamp', action: 'setColor', colorName: 'red' });
-    await confirmed(harness, 'alexa_control_smart_home', { target: 'desk lamp', action: 'setColorTemperature', colorTemperatureName: 'warm_white' });
+    await callConfirmed(harness, 'alexa_control_smart_home', { target: 'desk lamp', action: 'setColor', colorName: 'red' });
+    await callConfirmed(harness, 'alexa_control_smart_home', { target: 'desk lamp', action: 'setColorTemperature', colorTemperatureName: 'warm_white' });
     expect(writes('executeSmarthomeDeviceAction').map((c) => c.args)).toEqual([
       [['e-desk'], { action: 'setColor', colorName: 'red' }, 'APPLIANCE'],
       [['e-desk'], { action: 'setColorTemperature', colorTemperatureName: 'warm_white' }, 'APPLIANCE'],
     ]);
     const missing = await harness.callTool('alexa_control_smart_home', { target: 'desk lamp', action: 'setColor' });
-    expect(text(missing)).toContain('colorName');
+    expect(textOf(missing)).toContain('colorName');
     await harness.close();
   });
 
@@ -682,7 +675,7 @@ describe('Do Not Disturb and equalizer', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_set_do_not_disturb', { device: 'kitchen', enabled: false }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('setDoNotDisturb')).toHaveLength(0);
-    await confirmed(harness, 'alexa_set_do_not_disturb', { device: 'kitchen', enabled: false });
+    await callConfirmed(harness, 'alexa_set_do_not_disturb', { device: 'kitchen', enabled: false });
     expect(writes('setDoNotDisturb').map((c) => c.args)).toEqual([['G0001', false]]);
     await harness.close();
   });
@@ -692,7 +685,7 @@ describe('Do Not Disturb and equalizer', () => {
     expect(parseToolResult(await harness.callTool('alexa_get_equalizer', { device: 'kitchen' }))).toEqual({ device: 'Kitchen Echo', bass: 2, mid: 0, treble: -1 });
     const refused = await harness.callTool('alexa_get_equalizer', { device: 'echo show' });
     expect(refused.isError).toBe(true);
-    expect(text(refused)).toContain("Chris's Echo Show");
+    expect(textOf(refused)).toContain("Chris's Echo Show");
     await harness.close();
   });
 
@@ -701,9 +694,9 @@ describe('Do Not Disturb and equalizer', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_set_equalizer', { device: 'kitchen', bass: 4 }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('setEqualizerSettings')).toHaveLength(0);
-    await confirmed(harness, 'alexa_set_equalizer', { device: 'kitchen', bass: 4 });
+    await callConfirmed(harness, 'alexa_set_equalizer', { device: 'kitchen', bass: 4 });
     expect(writes('setEqualizerSettings').map((c) => c.args)).toEqual([['G0001', 4, 0, -1]]);
-    expect(text(await harness.callTool('alexa_set_equalizer', { device: 'echo show', bass: 1 }))).toContain("Chris's Echo Show");
+    expect(textOf(await harness.callTool('alexa_set_equalizer', { device: 'echo show', bass: 1 }))).toContain("Chris's Echo Show");
     expect((await harness.callTool('alexa_set_equalizer', { device: 'kitchen' })).isError).toBe(true);
     await harness.close();
   });
@@ -724,7 +717,7 @@ describe('reminders, alarms and timers', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_create_reminder', { device: 'kitchen', label: 'call mom', at }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('createNotification')).toHaveLength(0);
-    const result = parseToolResult<{ ok: boolean; id: string }>(await confirmed(harness, 'alexa_create_reminder', { device: 'kitchen', label: 'call mom', at }));
+    const result = parseToolResult<{ ok: boolean; id: string }>(await callConfirmed(harness, 'alexa_create_reminder', { device: 'kitchen', label: 'call mom', at }));
     expect(result).toMatchObject({ ok: true, id: 'n-new' });
     expect(remote.calls.find((c) => c.method === 'createNotificationObject')?.args).toEqual(['G0001', 'Reminder', 'call mom', Date.parse(at), 'ON']);
     const created = writes('createNotification')[0].args[0] as Record<string, unknown>;
@@ -737,14 +730,14 @@ describe('reminders, alarms and timers', () => {
     ['winter (EST)', WINTER],
   ])('an alarm (new-style object) gets its scheduledTime in the device zone — %s', async (_season, at) => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_create_reminder', { device: 'kitchen', type: 'Alarm', at });
+    await callConfirmed(harness, 'alexa_create_reminder', { device: 'kitchen', type: 'Alarm', at });
     expect((writes('createNotification')[0].args[0] as { trigger: { scheduledTime: string } }).trigger.scheduledTime).toBe(`${at.slice(0, 10)}T09:00:00`);
     await harness.close();
   });
 
   it('a winter reminder keeps its 09:00 wall-clock time in the device zone', async () => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_create_reminder', { device: 'kitchen', label: 'call mom', at: WINTER });
+    await callConfirmed(harness, 'alexa_create_reminder', { device: 'kitchen', label: 'call mom', at: WINTER });
     const created = writes('createNotification')[0].args[0] as Record<string, unknown>;
     expect(created).toMatchObject({ originalDate: '2099-01-15', originalTime: '09:00:00.000', alarmTime: Date.parse(WINTER) });
     await harness.close();
@@ -753,7 +746,7 @@ describe('reminders, alarms and timers', () => {
   it('inMinutes schedules relative to now', async () => {
     const { harness, remote } = await setup();
     const before = Date.now();
-    await confirmed(harness, 'alexa_create_reminder', { device: 'kitchen', label: 'tea', inMinutes: 30 });
+    await callConfirmed(harness, 'alexa_create_reminder', { device: 'kitchen', label: 'tea', inMinutes: 30 });
     const value = remote.calls.find((c) => c.method === 'createNotificationObject')?.args[3] as number;
     expect(value).toBeGreaterThanOrEqual(before + 30 * 60_000);
     expect(value).toBeLessThan(Date.now() + 30 * 60_000 + 1);
@@ -762,8 +755,8 @@ describe('reminders, alarms and timers', () => {
 
   it('refuses a device without the capability, a past time, an offset-less time, and needs exactly one of at/inMinutes', async () => {
     const { harness, writes } = await setup();
-    expect(text(await harness.callTool('alexa_create_reminder', { device: 'living room tv', label: 'x', inMinutes: 5 }))).toMatch(/reminders/i);
-    expect(text(await harness.callTool('alexa_create_reminder', { device: 'kitchen', label: 'x', at: '2020-01-01T09:00:00Z' }))).toMatch(/past/i);
+    expect(textOf(await harness.callTool('alexa_create_reminder', { device: 'living room tv', label: 'x', inMinutes: 5 }))).toMatch(/reminders/i);
+    expect(textOf(await harness.callTool('alexa_create_reminder', { device: 'kitchen', label: 'x', at: '2020-01-01T09:00:00Z' }))).toMatch(/past/i);
     expect((await harness.callTool('alexa_create_reminder', { device: 'kitchen', label: 'x', at: '2030-01-01T09:00:00' })).isError).toBe(true);
     expect((await harness.callTool('alexa_create_reminder', { device: 'kitchen', label: 'x' })).isError).toBe(true);
     expect((await harness.callTool('alexa_create_reminder', { device: 'kitchen', label: 'x', at: future(), inMinutes: 5 })).isError).toBe(true);
@@ -773,18 +766,18 @@ describe('reminders, alarms and timers', () => {
 
   it('a create response without an id is a failure (a Fire TV answers "no JSON")', async () => {
     const { harness } = await setup({ ...HANDLERS, createNotification: () => ({}) });
-    const result = await confirmed(harness, 'alexa_create_reminder', { device: 'echo show', label: 'x', inMinutes: 5 });
+    const result = await callConfirmed(harness, 'alexa_create_reminder', { device: 'echo show', label: 'x', inMinutes: 5 });
     expect(result.isError).toBe(true);
-    expect(text(result)).toMatch(/may not support reminders/);
+    expect(textOf(result)).toMatch(/may not support reminders/);
     await harness.close();
   });
 
   it('alexa_create_timer creates a Timer with the duration', async () => {
     const { harness, remote, writes } = await setup();
-    await confirmed(harness, 'alexa_create_timer', { device: 'kitchen', minutes: 10, label: 'pasta' });
+    await callConfirmed(harness, 'alexa_create_timer', { device: 'kitchen', minutes: 10, label: 'pasta' });
     expect(remote.calls.find((c) => c.method === 'createNotificationObject')?.args.slice(0, 3)).toEqual(['G0001', 'Timer', 'pasta']);
     expect(writes('createNotification')[0].args[0]).toMatchObject({ type: 'Timer', remainingTime: 600_000 });
-    expect(text(await harness.callTool('alexa_create_timer', { device: 'echo show', minutes: 5 }))).toMatch(/timers/i);
+    expect(textOf(await harness.callTool('alexa_create_timer', { device: 'echo show', minutes: 5 }))).toMatch(/timers/i);
     await harness.close();
   });
 
@@ -793,10 +786,10 @@ describe('reminders, alarms and timers', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_cancel_alarm_reminder', { id: 'n-alarm' }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('deleteNotification')).toHaveLength(0);
-    await confirmed(harness, 'alexa_cancel_alarm_reminder', { id: 'n-alarm' });
+    await callConfirmed(harness, 'alexa_cancel_alarm_reminder', { id: 'n-alarm' });
     expect(writes('deleteNotification')[0].args[0]).toEqual(NOTIFICATIONS[0]);
-    expect(text(await harness.callTool('alexa_cancel_alarm_reminder', { label: 'take out trash' }))).toMatch(/more than one/i);
-    await confirmed(harness, 'alexa_cancel_alarm_reminder', { label: 'Take out trash', device: 'echo show' });
+    expect(textOf(await harness.callTool('alexa_cancel_alarm_reminder', { label: 'take out trash' }))).toMatch(/more than one/i);
+    await callConfirmed(harness, 'alexa_cancel_alarm_reminder', { label: 'Take out trash', device: 'echo show' });
     expect(writes('deleteNotification')[1].args[0]).toEqual(NOTIFICATIONS[4]);
     expect((await harness.callTool('alexa_cancel_alarm_reminder', { id: 'nope' })).isError).toBe(true);
     expect((await harness.callTool('alexa_cancel_alarm_reminder', {})).isError).toBe(true);
@@ -805,7 +798,7 @@ describe('reminders, alarms and timers', () => {
 
   it('alexa_list_alarms_reminders now returns ids for cancelling', async () => {
     const { harness } = await setup();
-    expect(text(await harness.callTool('alexa_list_alarms_reminders', { type: 'Alarm' }))).toContain('n-alarm');
+    expect(textOf(await harness.callTool('alexa_list_alarms_reminders', { type: 'Alarm' }))).toContain('n-alarm');
     await harness.close();
   });
 });
@@ -815,10 +808,10 @@ describe('bluetooth', () => {
     const { harness, remote } = await setup();
     const result = await harness.callTool('alexa_list_bluetooth');
     expect(remote.calls.find((c) => c.method === 'getBluetooth')?.args).toEqual([false]);
-    expect(text(result)).toMatch(/untrusted/i);
-    expect(text(result)).toContain("Chris's iPhone");
-    expect(text(result)).toContain('AA:BB:CC:DD:EE:FF');
-    expect(text(result)).toContain('NOT_STREAMING');
+    expect(textOf(result)).toMatch(/untrusted/i);
+    expect(textOf(result)).toContain("Chris's iPhone");
+    expect(textOf(result)).toContain('AA:BB:CC:DD:EE:FF');
+    expect(textOf(result)).toContain('NOT_STREAMING');
     await harness.close();
   });
 });
@@ -829,7 +822,7 @@ describe('built-ins, Fire TV and stop', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_run_builtin', { device: 'kitchen', command: 'joke' }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('sendSequenceCommand')).toHaveLength(0);
-    await confirmed(harness, 'alexa_run_builtin', { device: 'kitchen', command: 'weather' });
+    await callConfirmed(harness, 'alexa_run_builtin', { device: 'kitchen', command: 'weather' });
     expect(writes('sendSequenceCommand').map((c) => c.args)).toEqual([['G0001', 'weather', null]]);
     expect((await harness.callTool('alexa_run_builtin', { device: 'kitchen', command: 'textCommand' })).isError).toBe(true);
     await harness.close();
@@ -837,13 +830,13 @@ describe('built-ins, Fire TV and stop', () => {
 
   it('alexa_fire_tv maps commands and refuses a non-Fire-TV device', async () => {
     const { harness, writes } = await setup();
-    await confirmed(harness, 'alexa_fire_tv', { device: 'living room tv', command: 'pause' });
-    await confirmed(harness, 'alexa_fire_tv', { device: 'G0003', command: 'home' });
+    await callConfirmed(harness, 'alexa_fire_tv', { device: 'living room tv', command: 'pause' });
+    await callConfirmed(harness, 'alexa_fire_tv', { device: 'G0003', command: 'home' });
     expect(writes('sendSequenceCommand').map((c) => c.args)).toEqual([
       ['G0003', 'fireTVPauseVideo', null],
       ['G0003', 'fireTVNavigateHome', null],
     ]);
-    expect(text(await harness.callTool('alexa_fire_tv', { device: 'kitchen', command: 'turnOff' }))).toMatch(/not a Fire TV/i);
+    expect(textOf(await harness.callTool('alexa_fire_tv', { device: 'kitchen', command: 'turnOff' }))).toMatch(/not a Fire TV/i);
     await harness.close();
   });
 
@@ -852,8 +845,8 @@ describe('built-ins, Fire TV and stop', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_stop', { device: 'kitchen' }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('sendSequenceCommand')).toHaveLength(0);
-    await confirmed(harness, 'alexa_stop', { device: 'kitchen' });
-    await confirmed(harness, 'alexa_stop', { allDevices: true });
+    await callConfirmed(harness, 'alexa_stop', { device: 'kitchen' });
+    await callConfirmed(harness, 'alexa_stop', { allDevices: true });
     expect(writes('sendSequenceCommand').map((c) => c.args)).toEqual([
       ['G0001', 'deviceStop', null],
       ['G0001', 'deviceStopAll', null],
@@ -870,13 +863,13 @@ describe('list item completion', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_update_list_item', { list: 'shopping', item: 'milk', completed: true }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('updateListItem')).toHaveLength(0);
-    await confirmed(harness, 'alexa_update_list_item', { list: 'shopping', item: 'milk', completed: true });
-    await confirmed(harness, 'alexa_update_list_item', { list: 'shopping', item: 'i-2', completed: false });
+    await callConfirmed(harness, 'alexa_update_list_item', { list: 'shopping', item: 'milk', completed: true });
+    await callConfirmed(harness, 'alexa_update_list_item', { list: 'shopping', item: 'i-2', completed: false });
     expect(writes('updateListItem').map((c) => c.args)).toEqual([
       ['l-shop', 'i-1', { value: 'milk', completed: true, version: 4 }],
       ['l-shop', 'i-2', { value: 'eggs', completed: false, version: 1 }],
     ]);
-    expect(text(await harness.callTool('alexa_update_list_item', { list: 'shopping', item: 'bread', completed: true }))).toContain('item id');
+    expect(textOf(await harness.callTool('alexa_update_list_item', { list: 'shopping', item: 'bread', completed: true }))).toContain('item id');
     await harness.close();
   });
 });
@@ -982,7 +975,7 @@ describe('vacation mode (emulated with setpoints)', () => {
     expect(existsSync(join(dir, 'vacation.json'))).toBe(false);
 
     const result = parseToolResult<{ results: { name: string; ok: boolean; skipped?: string }[] }>(
-      await confirmed(harness, 'alexa_set_vacation_mode', { enabled: true }),
+      await callConfirmed(harness, 'alexa_set_vacation_mode', { enabled: true }),
     );
     expect(writes('executeSmarthomeDeviceAction').map((c) => c.args)).toEqual([
       [['e-thermo'], dualSetpointArgs(55, 85), 'APPLIANCE'],
@@ -999,12 +992,12 @@ describe('vacation mode (emulated with setpoints)', () => {
   it('refuses enabling twice, so the original settings are never overwritten', async () => {
     const h = house();
     const { harness, writes } = await setup(h.handlers);
-    await confirmed(harness, 'alexa_set_vacation_mode', { enabled: true });
+    await callConfirmed(harness, 'alexa_set_vacation_mode', { enabled: true });
     const before = readFileSync(join(dir, 'vacation.json'), 'utf8');
     const again = await harness.callTool('alexa_set_vacation_mode', { enabled: true });
     expect(again.isError).toBe(true);
-    expect(text(again)).toMatch(/already on/i);
-    expect(text(again)).toMatch(/turn it off first|turn vacation mode off first/i);
+    expect(textOf(again)).toMatch(/already on/i);
+    expect(textOf(again)).toMatch(/turn it off first|turn vacation mode off first/i);
     expect(readFileSync(join(dir, 'vacation.json'), 'utf8')).toBe(before);
     expect(writes('executeSmarthomeDeviceAction')).toHaveLength(2);
     await harness.close();
@@ -1015,12 +1008,12 @@ describe('vacation mode (emulated with setpoints)', () => {
     const { harness } = await setup(h.handlers);
     const none = await harness.callTool('alexa_set_vacation_mode', { enabled: false });
     expect(none.isError).toBe(true);
-    expect(text(none)).toMatch(/not on|no saved/i);
+    expect(textOf(none)).toMatch(/not on|no saved/i);
 
-    await confirmed(harness, 'alexa_set_vacation_mode', { enabled: true });
+    await callConfirmed(harness, 'alexa_set_vacation_mode', { enabled: true });
     expect(h.state['a-thermo']).toMatchObject({ lower: 55, upper: 85 });
     h.state['a-up'].mode = 'COOL'; // someone changed it while away
-    await confirmed(harness, 'alexa_set_vacation_mode', { enabled: false });
+    await callConfirmed(harness, 'alexa_set_vacation_mode', { enabled: false });
     expect(h.state['a-thermo']).toMatchObject({ mode: 'AUTO', lower: 64, upper: 76 });
     expect(h.state['a-up']).toMatchObject({ mode: 'HEAT', target: 68 });
     expect(h.state['a-base']).toEqual({ mode: 'OFF' });
@@ -1032,7 +1025,7 @@ describe('vacation mode (emulated with setpoints)', () => {
     const h = house();
     const { harness, writes } = await setup(h.handlers);
     const result = parseToolResult<{ results: { name: string; note?: string }[] }>(
-      await confirmed(harness, 'alexa_set_vacation_mode', { enabled: true, targets: ['hallway thermostat'], heatTo: 45, coolTo: 88 }),
+      await callConfirmed(harness, 'alexa_set_vacation_mode', { enabled: true, targets: ['hallway thermostat'], heatTo: 45, coolTo: 88 }),
     );
     // heating minimum is 50 → 45 is clamped up.
     expect(writes('executeSmarthomeDeviceAction').map((c) => c.args)).toEqual([[['e-thermo'], dualSetpointArgs(50, 88), 'APPLIANCE']]);
@@ -1048,7 +1041,7 @@ describe('vacation mode (emulated with setpoints)', () => {
       (ids as string[])[0] === 'e-thermo' ? { controlResponses: [], errors: [{ code: 'ENDPOINT_UNREACHABLE' }] } : original(ids, params);
     const { harness } = await setup(h.handlers);
     const result = parseToolResult<{ results: { name: string; ok: boolean; error?: string }[] }>(
-      await confirmed(harness, 'alexa_set_vacation_mode', { enabled: true }),
+      await callConfirmed(harness, 'alexa_set_vacation_mode', { enabled: true }),
     );
     expect(result.results.find((r) => r.name === 'Hallway Thermostat')).toMatchObject({ ok: false, error: expect.stringContaining('ENDPOINT_UNREACHABLE') });
     expect(result.results.find((r) => r.name === 'Upstairs')).toMatchObject({ ok: true });
@@ -1099,8 +1092,8 @@ describe('device modes (fan mode, vacuum, light effects)', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_set_device_mode', { target: 'thermostat', setting: 'fan mode', mode: 'circulate' }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('executeSmarthomeDeviceAction')).toHaveLength(0);
-    await confirmed(harness, 'alexa_set_device_mode', { target: 'thermostat', setting: 'fan mode', mode: 'circulate' });
-    await confirmed(harness, 'alexa_set_device_mode', { target: 'thermostat', mode: '1' });
+    await callConfirmed(harness, 'alexa_set_device_mode', { target: 'thermostat', setting: 'fan mode', mode: 'circulate' });
+    await callConfirmed(harness, 'alexa_set_device_mode', { target: 'thermostat', mode: '1' });
     expect(writes('executeSmarthomeDeviceAction').map((c) => c.args)).toEqual([
       [['e-thermo'], { action: 'setModeValue', instance: '5', mode: '3' }, 'APPLIANCE'],
       [['e-thermo'], { action: 'setModeValue', instance: '5', mode: '1' }, 'APPLIANCE'],
@@ -1112,10 +1105,10 @@ describe('device modes (fan mode, vacuum, light effects)', () => {
     const { harness, writes } = await setup();
     const badMode = await harness.callTool('alexa_set_device_mode', { target: 'thermostat', mode: 'turbo' });
     expect(badMode.isError).toBe(true);
-    expect(text(badMode)).toMatch(/On.*Auto.*Circulate/);
+    expect(textOf(badMode)).toMatch(/On.*Auto.*Circulate/);
     const badSetting = await harness.callTool('alexa_set_device_mode', { target: 'thermostat', setting: 'swing', mode: '1' });
-    expect(text(badSetting)).toContain('Fan Mode');
-    await confirmed(harness, 'alexa_set_device_mode', { target: 'roomba', mode: 'Docked' });
+    expect(textOf(badSetting)).toContain('Fan Mode');
+    await callConfirmed(harness, 'alexa_set_device_mode', { target: 'roomba', mode: 'Docked' });
     expect(writes('executeSmarthomeDeviceAction').map((c) => c.args)).toEqual([[['e-roomba'], { action: 'setModeValue', instance: 'Robot.MobilityState', mode: 'Docked' }, 'APPLIANCE']]);
     await harness.close();
   });
@@ -1124,8 +1117,8 @@ describe('device modes (fan mode, vacuum, light effects)', () => {
     const { harness, writes } = await setup();
     const garage = await harness.callTool('alexa_set_device_mode', { target: 'garage', mode: 'Open' });
     expect(garage.isError).toBe(true);
-    expect(text(garage)).toContain('alexa_garage_door');
-    expect(text(await harness.callTool('alexa_set_device_mode', { target: 'porch', mode: 'x' }))).toMatch(/no mode/i);
+    expect(textOf(garage)).toContain('alexa_garage_door');
+    expect(textOf(await harness.callTool('alexa_set_device_mode', { target: 'porch', mode: 'x' }))).toMatch(/no mode/i);
     expect(writes('executeSmarthomeDeviceAction')).toHaveLength(0);
     await harness.close();
   });
@@ -1137,8 +1130,8 @@ describe('garage door', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_garage_door', { target: 'garage', action: 'open' }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('executeSmarthomeDeviceAction')).toHaveLength(0);
-    await confirmed(harness, 'alexa_garage_door', { target: 'garage', action: 'open' });
-    await confirmed(harness, 'alexa_garage_door', { target: 'garage', action: 'close' });
+    await callConfirmed(harness, 'alexa_garage_door', { target: 'garage', action: 'open' });
+    await callConfirmed(harness, 'alexa_garage_door', { target: 'garage', action: 'close' });
     expect(writes('executeSmarthomeDeviceAction').map((c) => c.args)).toEqual([
       [['e-garage'], { action: 'setModeValue', instance: 'GarageDoor.Position', mode: 'Position.Up' }, 'APPLIANCE'],
       [['e-garage'], { action: 'setModeValue', instance: 'GarageDoor.Position', mode: 'Position.Down' }, 'APPLIANCE'],
@@ -1152,10 +1145,10 @@ describe('garage door', () => {
       e.legacyAppliance.entityId === 'e-garage' ? { ...e, legacyAppliance: { ...e.legacyAppliance, capabilities: [custom] } } : e,
     );
     const { harness, writes } = await setup({ ...HANDLERS, getSmarthomeDevicesV2: () => endpoints });
-    await confirmed(harness, 'alexa_garage_door', { target: 'garage', action: 'close' });
+    await callConfirmed(harness, 'alexa_garage_door', { target: 'garage', action: 'close' });
     const bare = ENDPOINTS.map((e) => (e.legacyAppliance.entityId === 'e-garage' ? { ...e, legacyAppliance: { ...e.legacyAppliance, capabilities: [] } } : e));
     const second = await setup({ ...HANDLERS, getSmarthomeDevicesV2: () => bare });
-    await confirmed(second.harness, 'alexa_garage_door', { target: 'garage', action: 'open' });
+    await callConfirmed(second.harness, 'alexa_garage_door', { target: 'garage', action: 'open' });
     expect(writes('executeSmarthomeDeviceAction')[0].args[1]).toEqual({ action: 'setModeValue', instance: 'GarageDoor.Position', mode: 'DOWN_VAL' });
     expect(second.writes('executeSmarthomeDeviceAction')[0].args[1]).toEqual({ action: 'setModeValue', instance: 'GarageDoor.Position', mode: 'Position.Up' });
     await harness.close();
@@ -1164,7 +1157,7 @@ describe('garage door', () => {
 
   it('refuses a device that is not a garage door; the description says opening reduces security', async () => {
     const { harness } = await setup();
-    expect(text(await harness.callTool('alexa_garage_door', { target: 'thermostat', action: 'open' }))).toMatch(/not a garage door/i);
+    expect(textOf(await harness.callTool('alexa_garage_door', { target: 'thermostat', action: 'open' }))).toMatch(/not a garage door/i);
     const { tools } = await harness.client.listTools();
     expect(tools.find((t) => t.name === 'alexa_garage_door')?.description).toMatch(/security/i);
     await harness.close();
@@ -1177,8 +1170,8 @@ describe('locks', () => {
     const preview = parseToolResult<{ status: string }>(await harness.callTool('alexa_lock', { target: 'front door', action: 'unlock' }));
     expect(preview.status).toBe('confirmation-required');
     expect(writes('executeSmarthomeDeviceAction')).toHaveLength(0);
-    await confirmed(harness, 'alexa_lock', { target: 'front door', action: 'lock' });
-    await confirmed(harness, 'alexa_lock', { target: 'front door', action: 'unlock' });
+    await callConfirmed(harness, 'alexa_lock', { target: 'front door', action: 'lock' });
+    await callConfirmed(harness, 'alexa_lock', { target: 'front door', action: 'unlock' });
     expect(writes('executeSmarthomeDeviceAction').map((c) => c.args)).toEqual([
       [['e-lock'], { action: 'lockAction', 'targetLockState.value': 'LOCKED' }, 'APPLIANCE'],
       [['e-lock'], { action: 'unlockAction', 'targetLockState.value': 'UNLOCKED' }, 'APPLIANCE'],
@@ -1191,11 +1184,11 @@ describe('locks', () => {
       ...HANDLERS,
       executeSmarthomeDeviceAction: () => ({ controlResponses: [], errors: [{ code: 'VOICE_PIN_REQUIRED', entity: { entityId: 'e-lock' } }] }),
     });
-    expect(text(await harness.callTool('alexa_lock', { target: 'porch', action: 'lock' }))).toMatch(/not a lock|does not support/i);
-    const failed = await confirmed(harness, 'alexa_lock', { target: 'front door', action: 'unlock' });
+    expect(textOf(await harness.callTool('alexa_lock', { target: 'porch', action: 'lock' }))).toMatch(/not a lock|does not support/i);
+    const failed = await callConfirmed(harness, 'alexa_lock', { target: 'front door', action: 'unlock' });
     expect(failed.isError).toBe(true);
-    expect(text(failed)).toContain('VOICE_PIN_REQUIRED');
-    expect(text(failed)).toMatch(/Alexa app/);
+    expect(textOf(failed)).toContain('VOICE_PIN_REQUIRED');
+    expect(textOf(failed)).toMatch(/Alexa app/);
     await harness.close();
   });
 });

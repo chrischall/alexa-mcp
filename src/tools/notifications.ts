@@ -1,13 +1,17 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
   McpToolError,
-  UNTRUSTED_CONTENT_RULE,
   UNTRUSTED_DESCRIPTION_SUFFIX,
+  briefLine as fleetBriefLine,
+  briefResult,
   confirmTokenParam,
+  isBriefView,
   confirmWrite,
   minifiedResult,
   toolAnnotations,
   untrustedResult,
+  wallPartsInZone,
+  type JsonRecord,
 } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { AlexaClient } from '../client.js';
@@ -15,8 +19,6 @@ import { homeMeta } from './hints.js';
 import type { RawDevice } from '../remote.js';
 import { compactNotification } from '../views.js';
 import { WRITE_SUFFIX, deviceArg } from './common.js';
-
-type Rec = Record<string, unknown>;
 
 /** ISO 8601 with an explicit offset — the only unambiguous absolute time a model can hand us. */
 const ISO_WITH_OFFSET = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
@@ -27,19 +29,10 @@ export interface WallClock {
 }
 
 /** Wall-clock date/time of an instant in an IANA zone (the server's own zone when none is given). */
-export function wallClock(ms: number, timeZone?: string): WallClock {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(ms));
-  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}:${p.second}` };
+export function wallClock(ms: number, timeZone: string = Intl.DateTimeFormat().resolvedOptions().timeZone): WallClock {
+  const p = wallPartsInZone(new Date(ms), timeZone);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return { date: `${p.year}-${two(p.month)}-${two(p.day)}`, time: `${two(p.hour)}:${two(p.minute)}:${two(p.second)}` };
 }
 
 /**
@@ -48,9 +41,9 @@ export function wallClock(ms: number, timeZone?: string): WallClock {
  * zone — on a UTC host that is hours off. New-style alarms carry only
  * `trigger.scheduledTime`; reminders and timers carry originalDate/Time.
  */
-function applyWallClock(n: Rec, wall: WallClock, ms: number): Rec {
+function applyWallClock(n: JsonRecord, wall: WallClock, ms: number): JsonRecord {
   if (n.trigger && typeof n.trigger === 'object') {
-    return { ...n, trigger: { ...(n.trigger as Rec), scheduledTime: `${wall.date}T${wall.time}` } };
+    return { ...n, trigger: { ...(n.trigger as JsonRecord), scheduledTime: `${wall.date}T${wall.time}` } };
   }
   return { ...n, alarmTime: ms, originalDate: wall.date, originalTime: `${wall.time}.000` };
 }
@@ -67,32 +60,29 @@ function requireCapability(dev: RawDevice, capability: 'REMINDERS' | 'TIMERS_AND
 /** A calendar date, or an ISO date-time whose date part is used. */
 const dateArg = z.string().regex(/^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/, 'YYYY-MM-DD or an ISO 8601 date-time');
 
-const BRIEF_MAX = 120;
-
 /**
- * The brief view's envelope note. Labels are spoken or typed by whoever uses
+ * Who writes the brief view's text. Labels are spoken or typed by whoever uses
  * the account's Echo devices, and device names are the owner's — never this
  * MCP's — so the lines ride in the untrusted-data envelope like the full view.
  */
-const BRIEF_NOTE = `Alarm, timer and reminder labels and device names are set by people in the household. ${UNTRUSTED_CONTENT_RULE}`;
+const BRIEF_WHO_WROTE = 'Alarm, timer and reminder labels and device names are set by people in the household.';
 
 type Listed = ReturnType<typeof compactNotification>;
 
 /**
- * One alarm, timer or reminder as one line — `title — <ISO date | no date> —
- * <status>`, at most 120 characters (the title is shortened). The title is the
- * kind, its label and the device it is on; the date is the next occurrence's
- * wall-clock date and time; the status is on/off, and "repeats" when recurring.
+ * One alarm, timer or reminder as one brief line (mcp-utils `briefLine`):
+ * `title — <ISO date | no date> — <status>`, at most 120 characters. The title
+ * is the kind, its label and the device it is on; the date is the next
+ * occurrence's wall-clock date and time; the status is on/off, and "repeats"
+ * when recurring.
  */
 export function briefLine(n: Listed): string {
   const kind = n.type ?? 'Notification';
-  const title = `${n.label ? `${kind}: ${n.label}` : kind}${n.device ? ` on ${n.device}` : ''}`;
-  const when = n.date ? (n.time ? `${n.date}T${n.time}` : n.date) : 'no date';
-  const status = `${n.on ? 'on' : 'off'}${n.recurring ? ', repeats' : ''}`;
-  const tail = ` — ${when} — ${status}`;
-  const room = BRIEF_MAX - tail.length;
-  const shown = title.length > room ? `${title.slice(0, Math.max(room - 1, 0))}…` : title;
-  return `${shown}${tail}`;
+  return fleetBriefLine({
+    title: `${n.label ? `${kind}: ${n.label}` : kind}${n.device ? ` on ${n.device}` : ''}`,
+    date: n.date ? (n.time ? `${n.date}T${n.time}` : n.date) : undefined,
+    status: `${n.on ? 'on' : 'off'}${n.recurring ? ', repeats' : ''}`,
+  });
 }
 
 /**
@@ -146,7 +136,7 @@ export function registerNotificationTools(server: McpServer, client: AlexaClient
         .filter((n) => (!type || n.type === type) && (includeOff || n.on))
         .filter((n) => inWindow(n, from, to))
         .map((n) => ({ ...n, device: (n.device && names.get(n.device)) ?? n.device }));
-      if (view === 'brief') return untrustedResult(rows.length ? rows.map(briefLine) : ['-- none'], { note: BRIEF_NOTE });
+      if (isBriefView(view)) return briefResult(rows.map(briefLine), { whoWrote: BRIEF_WHO_WROTE });
       return untrustedResult(rows);
     },
   );
@@ -272,7 +262,7 @@ export function registerNotificationTools(server: McpServer, client: AlexaClient
       if (!id && !label) throw new McpToolError('Pass the id (from alexa_list_alarms_reminders) or a label.');
       const { notifications = [] } = await client.listNotifications();
       const dev = device ? await client.resolveDevice(device) : undefined;
-      let found: Rec | undefined;
+      let found: JsonRecord | undefined;
       if (id) {
         found = notifications.find((n) => n.id === id);
         if (!found) throw new McpToolError(`No alarm, timer or reminder has id "${id}".`, { hint: 'alexa_list_alarms_reminders lists them.' });

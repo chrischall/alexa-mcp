@@ -21,7 +21,7 @@
 
 import { dirname } from 'node:path';
 import { BrowserLogin } from './browser-login.js';
-import { McpToolError, readEnvVar } from '@chrischall/mcp-utils';
+import { McpToolError, messageOf, readEnvVar } from '@chrischall/mcp-utils';
 import {
   type Env,
   LOGIN_HINT,
@@ -190,7 +190,7 @@ export class AlexaClient {
       .then(() => saveRegistration(this.statePath, registration))
       .catch((err: unknown) => {
         // Losing a save costs a refresh on the next cold start, nothing more — never fail a tool call for it.
-        console.error(`[alexa-mcp] Could not save the refreshed registration to ${this.statePath}: ${(err as Error).message}`);
+        console.error(`[alexa-mcp] Could not save the refreshed registration to ${this.statePath}: ${messageOf(err)}`);
       });
   }
 
@@ -202,7 +202,7 @@ export class AlexaClient {
         registration = await this.refresh(registration, this.amazonPage);
         this.persist(registration);
       } catch (err) {
-        console.error(`[alexa-mcp] Cookie refresh failed (${(err as Error).message}); trying the existing cookie.`);
+        console.error(`[alexa-mcp] Cookie refresh failed (${messageOf(err)}); trying the existing cookie.`);
       }
     }
     return this.factory({
@@ -237,7 +237,7 @@ export class AlexaClient {
     try {
       return await session.call<T>(method, ...args);
     } catch (err) {
-      const message = (err as Error).message;
+      const message = messageOf(err);
       if (AUTH_FAILURE.test(message)) {
         this.dropSession();
         throw new McpToolError(`Amazon rejected the Alexa session (${message}).`, {

@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
   McpToolError,
+  asNumber,
   confirmTokenParam,
   confirmWrite,
   minifiedResult,
@@ -111,12 +112,11 @@ export function thermostatContext(states: CapabilityState[]) {
   const cool = bounds(range?.cooling);
   const present = [heat, cool].filter((b): b is Range => !!b);
   const union = present.length ? { min: Math.min(...present.map((b) => b.min)), max: Math.max(...present.map((b) => b.max)) } : undefined;
-  const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
   return {
     mode: typeof current.thermostatMode === 'string' ? current.thermostatMode : undefined,
-    lower: num(current.lowerSetpoint),
-    upper: num(current.upperSetpoint),
-    target: num(current.targetSetpoint),
+    lower: asNumber(current.lowerSetpoint),
+    upper: asNumber(current.upperSetpoint),
+    target: asNumber(current.targetSetpoint),
     ownScale,
     heat: heat ?? union,
     cool: cool ?? union,
