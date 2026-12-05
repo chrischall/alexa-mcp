@@ -1,10 +1,10 @@
-import { configDefaults, defineConfig } from 'vitest/config';
+import { defineFleetConfig } from '@chrischall/mcp-utils/test/vitest';
 
-export default defineConfig({
+export default defineFleetConfig({
+  // Agent worktrees nest a second copy of this repo (`.claude/**` is excluded by the preset).
+  exclude: ['**/worktrees/**'],
   test: {
-    // Agent worktrees nest a second copy of this repo; without this every test
-    // file is collected twice.
-    exclude: [...configDefaults.exclude, '**/.claude/**', '**/worktrees/**'],
+    // No thresholds: this repo reports coverage, it does not enforce it.
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],

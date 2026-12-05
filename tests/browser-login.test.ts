@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import crypto from 'node:crypto';
+import type { Registration } from '../src/registration.js';
 import {
   BrowserLogin,
   LOGIN_TTL_MS,
@@ -34,7 +35,7 @@ function make(opts: { fetchBody?: unknown; status?: number; now?: () => number }
   const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) =>
     new Response(JSON.stringify(opts.fetchBody ?? REGISTER_OK), { status: opts.status ?? 200 }),
   );
-  const complete = vi.fn(async (seed: Record<string, unknown>) => ({ ...seed, localCookie: 'csrf=x', csrf: 'x' }));
+  const complete = vi.fn(async (seed: Registration): Promise<Registration> => ({ ...seed, localCookie: 'csrf=x', csrf: 'x' }));
   const login = new BrowserLogin({
     stateDir: dir,
     amazonPage: 'amazon.com',

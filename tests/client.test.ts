@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AlexaClient, DEVICE_LIST_TTL_MS, REFRESH_AFTER_MS } from '../src/client.js';
 import { registrationStatePath, saveRegistration } from '../src/registration.js';
+import type { Refresher } from '../src/remote.js';
 import { DEVICES, REGISTRATION, fakeRemote } from './fakes.js';
 
 let dir: string;
@@ -15,9 +16,9 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function make(handlers = {}, opts: { refresh?: ReturnType<typeof vi.fn>; now?: () => number } = {}) {
+function make(handlers = {}, opts: { refresh?: Refresher; now?: () => number } = {}) {
   const remote = fakeRemote(handlers);
-  const refresh = opts.refresh ?? vi.fn(async (r) => ({ ...r, tokenDate: Date.now(), loginCookie: 'fresh' }));
+  const refresh = opts.refresh ?? vi.fn<Refresher>(async (r) => ({ ...r, tokenDate: Date.now(), loginCookie: 'fresh' }));
   const client = new AlexaClient({ env, factory: remote.factory, refresh, now: opts.now });
   return { client, remote, refresh };
 }
