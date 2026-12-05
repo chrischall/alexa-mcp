@@ -43,6 +43,7 @@
     "bundle": "mcp-utils-bundle --dirname-shim",
     "dev": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.test.json",
+    "skills:check": "mcp-utils-skill-sections --check",
     "test": "npm run typecheck && vitest run",
     "test:watch": "vitest",
     "test:coverage": "npm run typecheck && vitest run --coverage"
