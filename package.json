@@ -52,7 +52,7 @@
     "@chrischall/mcp-utils": "^3.13.0",
     "@modelcontextprotocol/server": "^2.3.0",
     "alexa-cookie2": "^5.0.6",
-    "alexa-remote2": "^8.1.1",
+    "alexa-remote2": "^9.0.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
