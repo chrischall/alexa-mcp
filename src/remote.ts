@@ -66,14 +66,6 @@ export interface RemoteInit {
 
 export type RemoteFactory = (init: RemoteInit) => Promise<RemoteSession>;
 
-/**
- * The API user-agent suffix alexa-remote2 would otherwise compute with
- * `require(path.join(__dirname, 'package.json'))` — which throws inside the
- * esbuild bundle (no package.json beside it). Passed explicitly; a test pins it
- * to the installed library version so a dependency bump can't leave it stale.
- */
-export const API_USER_AGENT_POSTFIX = 'AlexaRemote/8.1.1';
-
 /** Mint fresh cookies from the refresh token. Resolves the updated registration. */
 export type Refresher = (registration: Registration, amazonPage: string) => Promise<Registration>;
 
@@ -104,7 +96,6 @@ export const createAlexaRemote: RemoteFactory = (init) =>
         useWsMqtt: false,
         usePushConnection: false,
         cookieRefreshInterval: 0,
-        apiUserAgentPostfix: API_USER_AGENT_POSTFIX,
         // The library logs cookies at debug level; never pass a logger that writes them anywhere.
         logger: () => {},
       } as never,

@@ -1,13 +1,36 @@
-import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import https from 'node:https';
 import { createRequire } from 'node:module';
-import { API_USER_AGENT_POSTFIX, toError } from '../src/remote.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAlexaRemote, toError } from '../src/remote.js';
 
 describe('remote adapter', () => {
-  it('API_USER_AGENT_POSTFIX tracks the installed alexa-remote2 version', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('init sends the installed alexa-remote2 version in the user agent, and rejects when the request fails', async () => {
     const require = createRequire(import.meta.url);
-    const pkg = JSON.parse(readFileSync(require.resolve('alexa-remote2/package.json'), 'utf8')) as { version: string };
-    expect(API_USER_AGENT_POSTFIX).toBe(`AlexaRemote/${pkg.version}`);
+    const { version } = JSON.parse(readFileSync(require.resolve('alexa-remote2/package.json'), 'utf8')) as { version: string };
+    const request = vi.spyOn(https, 'request').mockImplementation(() => {
+      throw new Error('network disabled');
+    });
+
+    await expect(
+      createAlexaRemote({
+        registration: {
+          localCookie: 'session-id=1; csrf=123',
+          refreshToken: 'Atnr|test',
+          macDms: { device_private_key: 'k', adp_token: 't' },
+          tokenDate: Date.now(),
+          dataVersion: 2,
+        } as never,
+        amazonPage: 'amazon.com',
+        acceptLanguage: 'en-US',
+        onRegistration: () => {},
+      }),
+    ).rejects.toThrow('network disabled');
+
+    const options = request.mock.calls[0][0] as unknown as { headers: Record<string, string> };
+    expect(options.headers['User-Agent']).toMatch(new RegExp(`AlexaRemote/${version.replaceAll('.', '\\.')}$`));
   });
 
   it('toError normalises the shapes the library calls back with', () => {
