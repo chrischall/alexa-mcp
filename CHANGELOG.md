@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.0](https://github.com/chrischall/alexa-mcp/compare/v0.4.1...v0.5.0) (2026-12-18)
+
+
+### Features
+
+* answer "which lights are on?" with a brief view of what is on or off now ([#55](https://github.com/chrischall/alexa-mcp/issues/55)) ([c9b7fcc](https://github.com/chrischall/alexa-mcp/commit/c9b7fcc028f11d113f2172bf6fce196d09486606))
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#49](https://github.com/chrischall/alexa-mcp/issues/49)) ([5176776](https://github.com/chrischall/alexa-mcp/commit/51767766b1aab0b774800474fde5815b222d378a))
+* **deps:** Bump @chrischall/mcp-utils from 3.13.0 to 3.13.2 in the production-dependencies group ([#51](https://github.com/chrischall/alexa-mcp/issues/51)) ([4e31bd5](https://github.com/chrischall/alexa-mcp/commit/4e31bd565442ef29a60f843202db21a10a55f5b2))
+* **deps:** Bump @chrischall/mcp-utils from 3.4.0 to 3.7.2 in the production-dependencies group ([#41](https://github.com/chrischall/alexa-mcp/issues/41)) ([60af97b](https://github.com/chrischall/alexa-mcp/commit/60af97b0bda77c0cd27dc5ee07da605cac29431f))
+* **deps:** Bump @chrischall/mcp-utils from 3.7.2 to 3.9.0 in the production-dependencies group ([#43](https://github.com/chrischall/alexa-mcp/issues/43)) ([54844ee](https://github.com/chrischall/alexa-mcp/commit/54844eede839cfd44ddd6c7a1afe5eabdcafbb65))
+* **deps:** Bump alexa-remote2 from 8.1.1 to 9.0.0 in the production-majors group ([#54](https://github.com/chrischall/alexa-mcp/issues/54)) ([08c708b](https://github.com/chrischall/alexa-mcp/commit/08c708be6834574b4eb54500b4cf68795d3fb1a7))
+* **deps:** Bump http-proxy-middleware from 2.0.10 to 2.0.12 in the security group across 1 directory ([#47](https://github.com/chrischall/alexa-mcp/issues/47)) ([c57d185](https://github.com/chrischall/alexa-mcp/commit/c57d18583a91c8922deaa6c26ab7f97d44660e13))
+* **deps:** Bump the production-dependencies group across 1 directory with 2 updates ([#53](https://github.com/chrischall/alexa-mcp/issues/53)) ([bd54c7b](https://github.com/chrischall/alexa-mcp/commit/bd54c7b40f2eda9bc9cb04dad6e5481a7202272e))
+* **deps:** Bump the security group across 1 directory with 2 updates ([d83bdb4](https://github.com/chrischall/alexa-mcp/commit/d83bdb422bbae175eef8b4d4e90ad7f915549c7b))
+
 ## [0.4.1](https://github.com/chrischall/alexa-mcp/compare/v0.4.0...v0.4.1) (2026-11-04)
 
 
