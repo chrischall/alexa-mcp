@@ -49,7 +49,7 @@
     "test:coverage": "npm run typecheck && vitest run --coverage"
   },
   "dependencies": {
-    "@chrischall/mcp-utils": "^3.13.0",
+    "@chrischall/mcp-utils": "^3.16.0",
     "@modelcontextprotocol/server": "^2.3.0",
     "alexa-cookie2": "^5.0.6",
     "alexa-remote2": "^9.0.0",

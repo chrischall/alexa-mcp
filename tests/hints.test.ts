@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createTestHarness, expectMintHintContract, mintHintReport, textOf } from '@chrischall/mcp-utils/test';
+import { createTestHarness, expectCanonicalReadContract, expectMintHintContract, mintHintReport, textOf } from '@chrischall/mcp-utils/test';
 import { AlexaClient } from '../src/client.js';
 import { TOOL_REGISTRARS } from '../src/registrars.js';
 import { DEVICES, REGISTRATION, type Handlers, fakeRemote } from './fakes.js';
@@ -34,7 +34,7 @@ const EXPECTED_INTENT: Record<string, string> = {
   alexa_run_routine: 'other',
   alexa_list_smart_home: 'lookup',
   alexa_control_smart_home: 'turn-on-off',
-  alexa_get_smart_home_state: 'lookup',
+  alexa_get_smart_home_state: 'whats-status',
   alexa_set_thermostat: 'change',
   alexa_list_lists: 'lookup',
   alexa_get_list_items: 'lookup',
@@ -118,11 +118,24 @@ describe('_meta.mint on tools/list', () => {
     expect(tools.filter((t) => !t._meta?.mint).map((t) => t.name)).toEqual(['alexa_healthcheck']);
   });
 
-  it('at most one canonical read per what’s-new/due/on: the alarm and reminder list answers what’s on', async () => {
-    expect(mintHintReport(await served(), { prefix: 'alexa' }).canonical).toEqual(['alexa_list_alarms_reminders']);
+  it('one canonical read each for what is on (alarms and reminders, ranged) and what is on or off now (standing)', async () => {
+    const tools = await served();
+    expect(mintHintReport(tools, { prefix: 'alexa' }).canonical.sort()).toEqual(['alexa_get_smart_home_state', 'alexa_list_alarms_reminders']);
+    expectCanonicalReadContract(tools as never, { alexa_get_smart_home_state: 'standing', alexa_list_alarms_reminders: 'ranged' });
   });
 
-  it('the canonical read names its range arguments and takes no subject (Echo devices are not a person’s subject)', async () => {
+  it('the status read takes no window and no subject, and a host can ask it with the view alone', async () => {
+    const t = (await served()).find((x) => x.name === 'alexa_get_smart_home_state')!;
+    expect(t._meta?.mint).toEqual({
+      domain: 'home',
+      intent: 'whats-status',
+      canonical: true,
+      aliases: ['thermostat', 'temperature', 'lights', 'sensors', 'is the door locked', 'plugs', 'switches', 'fans'],
+    });
+    expect(t.inputSchema.properties?.view?.enum).toEqual(['compact', 'full', 'brief']);
+  });
+
+  it('the what’s-on read names its range arguments and takes no subject (Echo devices are not a person’s subject)', async () => {
     const t = (await served()).find((x) => x.name === 'alexa_list_alarms_reminders')!;
     expect(t._meta?.mint).toEqual({
       domain: 'home',

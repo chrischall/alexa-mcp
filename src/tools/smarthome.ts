@@ -2,8 +2,10 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import {
   McpToolError,
   asNumber,
+  briefViewParam,
   confirmTokenParam,
   confirmWrite,
+  isBriefView,
   minifiedResult,
   resolveView,
   toolAnnotations,
@@ -12,7 +14,8 @@ import {
 } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { AlexaClient } from '../client.js';
-import { homeMeta } from './hints.js';
+import { briefStates, briefWrongKind, isBriefEntity, isBriefKind } from './brief.js';
+import { STATUS_META, homeMeta } from './hints.js';
 import {
   type CapabilityState,
   SMART_HOME_ACTIONS,
@@ -24,6 +27,9 @@ import {
 import { WRITE_SUFFIX } from './common.js';
 
 const VIEWS = ['compact', 'full'] as const;
+
+/** The most entities one state read covers. */
+const MAX_STATE_ENTITIES = 50;
 
 export function findEntity(entities: Record<string, unknown>[], query: string) {
   const q = query.trim().toLowerCase();
@@ -49,6 +55,16 @@ export interface EntityState {
   entity: Entity;
   states: CapabilityState[] | null;
   error: string | null;
+  /** The error on the entity's own state row, which can sit beside its last known state. Only the brief view reads it. */
+  stateError: string | null;
+}
+
+/** An upstream error's code: Amazon sends `{ code, message }`; anything else that is not null still counts as one. */
+function errorCode(err: unknown): string | null {
+  if (err === null || err === undefined) return null;
+  if (typeof err !== 'object') return String(err);
+  const { code, message } = err as Record<string, unknown>;
+  return String(code ?? message ?? 'UNKNOWN');
 }
 
 /**
@@ -69,9 +85,12 @@ export async function readStates(client: AlexaClient, entities: Entity[]): Promi
   const ids = [...new Set(entities.map((e) => applianceOf.get(e.id)).filter((id): id is string => id !== undefined))];
   const body = ids.length > 0 ? await client.querySmartHomeState(ids) : {};
   const states = new Map<string, CapabilityState[]>();
+  const stateErrors = new Map<string, string | null>();
   for (const ds of body.deviceStates ?? []) {
     const id = ((ds.entity ?? {}) as Record<string, unknown>).entityId;
-    if (typeof id === 'string') states.set(id, parseCapabilityStates(ds.capabilityStates));
+    if (typeof id !== 'string') continue;
+    states.set(id, parseCapabilityStates(ds.capabilityStates));
+    stateErrors.set(id, errorCode(ds.error));
   }
   const errors = new Map<string, string>();
   for (const err of body.errors ?? []) {
@@ -80,9 +99,9 @@ export async function readStates(client: AlexaClient, entities: Entity[]): Promi
   }
   return entities.map((entity) => {
     const applianceId = applianceOf.get(entity.id);
-    if (!applianceId) return { entity, states: null, error: 'No state available for this entity (scenes and groups have none).' };
+    if (!applianceId) return { entity, states: null, error: 'No state available for this entity (scenes and groups have none).', stateError: null };
     const error = errors.get(applianceId) ?? null;
-    return { entity, states: states.get(applianceId) ?? (error ? null : []), error };
+    return { entity, states: states.get(applianceId) ?? (error ? null : []), error, stateError: stateErrors.get(applianceId) ?? null };
   });
 }
 
@@ -249,21 +268,36 @@ export function registerSmartHomeTools(server: McpServer, client: AlexaClient): 
         '(mode, heat/cool setpoints, humidity, whether heating or cooling is running), whether lights and plugs ' +
         'are on and how bright, light colour, lock state, contact and motion sensors, and whether each device is ' +
         'reachable. Name the devices, or pass a kind (e.g. THERMOSTAT, LIGHT) to read every one of that kind. An ' +
-        'unreachable device is reported on its row, not as a failure.',
+        'unreachable device is reported on its row, not as a failure. Use view "brief" for what is on or off right ' +
+        'now, one line per light, plug, switch and fan; it needs neither targets nor a kind.',
       annotations: toolAnnotations({ readOnly: true, openWorld: true }),
-      _meta: homeMeta('lookup', { aliases: ['thermostat', 'temperature', 'lights', 'sensors', 'is the door locked'] }),
+      _meta: STATUS_META,
       inputSchema: z.object({
         targets: z
           .array(z.string().min(1))
           .min(1)
-          .max(50)
+          .max(MAX_STATE_ENTITIES)
           .optional()
           .describe('Device names (or ids) from alexa_list_smart_home.'),
         kind: z.string().optional().describe('Read every entity of this kind instead, e.g. THERMOSTAT, LIGHT (case-insensitive).'),
-        view: viewParam(VIEWS),
+        view: briefViewParam(
+          VIEWS,
+          'brief = lights, plugs, switches and fans only, each on or off; without targets or a kind it reads them all. ' +
+            'It never answers for locks, garage doors, alarms, cameras, sensors, thermostats or scenes.',
+        ),
       }),
     },
     async ({ targets, kind, view }) => {
+      if (isBriefView(view)) {
+        if (!targets && kind && !isBriefKind(kind)) return briefWrongKind(kind);
+        const all = await client.listSmartHomeEntities();
+        const asked = targets
+          ? [...new Map(targets.map((t) => findEntity(all, t)).map((e) => [e.id, e])).values()]
+          : all.map(compactSmartHomeEntity).filter((e) => isBriefEntity(e) && (!kind || e.kind?.toUpperCase() === kind.toUpperCase()));
+        const inScope = asked.filter(isBriefEntity);
+        const rows = await readStates(client, inScope.slice(0, MAX_STATE_ENTITIES));
+        return briefStates(rows, asked.filter((e) => !isBriefEntity(e)), inScope.length);
+      }
       if (!targets && !kind) {
         throw new McpToolError('Name the devices (targets) or pass a kind.', { hint: 'alexa_list_smart_home lists them.' });
       }
@@ -271,10 +305,10 @@ export function registerSmartHomeTools(server: McpServer, client: AlexaClient): 
       const wanted = kind?.toUpperCase();
       const chosen = targets
         ? targets.map((t) => findEntity(all, t))
-        : all.map(compactSmartHomeEntity).filter((e) => e.kind?.toUpperCase() === wanted).slice(0, 50);
+        : all.map(compactSmartHomeEntity).filter((e) => e.kind?.toUpperCase() === wanted).slice(0, MAX_STATE_ENTITIES);
       const unique = [...new Map(chosen.map((e) => [e.id, e])).values()];
       const rows = await readStates(client, unique);
-      const v = resolveView(view, VIEWS);
+      const v = resolveView(view as (typeof VIEWS)[number] | undefined, VIEWS);
       return viewResult(
         v,
         rows.map(({ entity, states, error }) => ({

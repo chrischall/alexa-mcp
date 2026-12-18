@@ -28,7 +28,7 @@ Under the hood this is the Alexa iOS app's OAuth sign-in with PKCE. The link car
 | `alexa_list_bluetooth` | Bluetooth devices paired with each Echo, and what's streaming |
 | `alexa_list_routines` | Routines with their triggers |
 | `alexa_list_smart_home` | Thermostats, lights, plugs, locks, sensors, groups and scenes, with the actions this server can send to each |
-| `alexa_get_smart_home_state` | Live state: thermostat temperature, mode and setpoints, humidity, light on/brightness/colour, lock state, sensors, reachability |
+| `alexa_get_smart_home_state` | Live state: thermostat temperature, mode and setpoints, humidity, light on/brightness/colour, lock state, sensors, reachability (`view`: compact · full, or brief: which lights, plugs, switches and fans are on or off now, one line each, with no device or kind to name) |
 | `alexa_list_lists` / `alexa_get_list_items` | Shopping and to-do lists |
 | `alexa_list_alarms_reminders` | Alarms, timers and reminders (with ids for cancelling) |
 | `alexa_set_volume` ✋ | Set a device's volume |

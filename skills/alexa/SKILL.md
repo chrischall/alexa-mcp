@@ -50,6 +50,7 @@ Sign in once: locally run `npx @chrischall/alexa-mcp login`; on the hosted conne
 ## Smart home
 
 - **What is it doing now?** `alexa_get_smart_home_state` (by name, or `kind: THERMOSTAT` for every thermostat). It returns temperature, mode, setpoints, humidity, whether heating/cooling runs, light power/brightness/colour, lock state, sensors and reachability. An unreachable device is reported on its row.
+- **What's on right now?** `alexa_get_smart_home_state` with `view: "brief"` and nothing else: one line per light, plug, switch and fan, on or off. It never answers for locks, garage doors, alarms, cameras, sensors, thermostats or scenes; use the default view for those. A device it could not read is an `-- error:` note, so never report it as off.
 - **Thermostat**: `alexa_set_thermostat`. In AUTO mode pass `lower` (heat to) and/or `upper` (cool to); the one you leave out is kept. In HEAT or COOL mode pass `temperature`. `mode` switches HEAT / COOL / AUTO / OFF. It refuses values outside the thermostat's allowed range.
 - **Vacation / away mode**: `alexa_set_vacation_mode`. This emulates vacation mode (it does not flip the Alexa app's own Vacation Mode toggle, which this API cannot reach): `enabled: true` saves every thermostat's settings and sets heat-to 55° / cool-to 85° (override with `heatTo` / `coolTo`). Thermostats that are OFF stay OFF. `enabled: false` restores the saved settings. It refuses to turn on twice; turn it off first.
 - **Lights, plugs, scenes**: `alexa_control_smart_home`: `turnOn`, `turnOff`, `setBrightness`, `setColor` (`colorName`, e.g. "red"), `setColorTemperature` (`colorTemperatureName`, e.g. "warm_white"), `sceneActivate`.
@@ -100,17 +101,19 @@ What to tell the user before approving an Alexa write:
 
 Amazon Alexa is a member of the **home** group (mcp-host context groups): 37 of 38 tools carry `_meta.mint`; `alexa_healthcheck` carries none.
 
+- **Canonical read:** `alexa_get_smart_home_state` answers **what's on now**.
 - **Canonical read:** `alexa_list_alarms_reminders` answers **what's on**.
 - Nothing here answers **what's new** or **what's due**.
 - Every other hinted tool, by intent:
-  - **lookup:** `alexa_session_status`, `alexa_list_devices`, `alexa_get_now_playing`, `alexa_list_volumes`, `alexa_get_do_not_disturb`, `alexa_get_equalizer`, `alexa_list_bluetooth`, `alexa_list_routines`, `alexa_list_smart_home`, `alexa_get_smart_home_state`, `alexa_list_device_modes`, `alexa_list_lists`, `alexa_get_list_items`
+  - **lookup:** `alexa_session_status`, `alexa_list_devices`, `alexa_get_now_playing`, `alexa_list_volumes`, `alexa_get_do_not_disturb`, `alexa_get_equalizer`, `alexa_list_bluetooth`, `alexa_list_routines`, `alexa_list_smart_home`, `alexa_list_device_modes`, `alexa_list_lists`, `alexa_get_list_items`
   - **other:** `alexa_begin_login`, `alexa_finish_login`, `alexa_playback`, `alexa_run_builtin`, `alexa_stop`, `alexa_run_routine`
   - **change:** `alexa_set_volume`, `alexa_set_equalizer`, `alexa_set_thermostat`, `alexa_set_device_mode`, `alexa_add_list_item`, `alexa_update_list_item`, `alexa_remove_list_item`, `alexa_create_reminder`, `alexa_create_timer`, `alexa_cancel_alarm_reminder`
   - **send:** `alexa_speak`
   - **turn-on-off:** `alexa_fire_tv`, `alexa_set_do_not_disturb`, `alexa_control_smart_home`, `alexa_set_vacation_mode`, `alexa_garage_door`, `alexa_lock`
 <!-- /fleet:context-groups -->
 
-- The canonical read takes `startDate`/`endDate` as the window and `view: "brief"` for one line per item: `title — <ISO date and time | no date> — on|off[, repeats]`. A repeating item shows the date it was first set and is kept in any window that ends on or after that date. It takes no subject: Echo devices and lists are what a command runs on, not who the question is about.
+- `alexa_list_alarms_reminders` takes `startDate`/`endDate` as the window and `view: "brief"` for one line per item: `title — <ISO date and time | no date> — on|off[, repeats]`. A repeating item shows the date it was first set and is kept in any window that ends on or after that date. It takes no subject: Echo devices and lists are what a command runs on, not who the question is about.
+- `alexa_get_smart_home_state` takes `view: "brief"` alone for what is on or off now: `name — no date — on|off`. At most 50 devices are read; `-- N of M shown` says when there are more.
 - A compound ask fans out across the group: "what alarms are set for tomorrow, and is the pool heater on?" reads this server's brief list beside the other home members.
 - This server is not browser-bridged: it needs a working Alexa sign-in, not an open browser. Without one the group reports Alexa could not answer, and `alexa_begin_login` fixes it.
 
