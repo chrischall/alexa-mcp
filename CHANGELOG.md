@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/chrischall/alexa-mcp/compare/v0.6.0...v0.6.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **client:** pace requests and back off when the service is rate limiting ([#58](https://github.com/chrischall/alexa-mcp/issues/58)) ([447bf43](https://github.com/chrischall/alexa-mcp/commit/447bf43012854d53d956e1828f04119a1a1ea95e))
+
 ## [0.6.0](https://github.com/chrischall/alexa-mcp/compare/v0.5.0...v0.6.0) (2026-12-21)
 
 
