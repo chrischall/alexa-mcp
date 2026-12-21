@@ -21,7 +21,13 @@
 
 import { dirname } from 'node:path';
 import { BrowserLogin } from './browser-login.js';
-import { McpToolError, messageOf, readEnvVar } from '@chrischall/mcp-utils';
+import {
+  McpToolError,
+  createThrottle,
+  messageOf,
+  readEnvVar,
+  type Throttle,
+} from '@chrischall/mcp-utils';
 import {
   type Env,
   LOGIN_HINT,
@@ -81,6 +87,9 @@ export interface CreateAlertOptions {
   edit?: (notification: Record<string, unknown>) => Record<string, unknown>;
 }
 
+/** Minimum spacing between the starts of two calls to Amazon. */
+export const MIN_REQUEST_INTERVAL_MS = 250;
+
 export interface AlexaClientOptions {
   env?: Env;
   factory?: RemoteFactory;
@@ -88,6 +97,8 @@ export interface AlexaClientOptions {
   now?: () => number;
   /** For the sign-in exchange with api.amazon.com (tests). */
   fetchImpl?: typeof fetch;
+  /** Minimum spacing between library calls (default {@link MIN_REQUEST_INTERVAL_MS}). */
+  minIntervalMs?: number;
 }
 
 export interface ConfigDescription {
@@ -109,6 +120,8 @@ export class AlexaClient {
   private readonly refresh: Refresher;
   private readonly now: () => number;
   private readonly fetchImpl: typeof fetch | undefined;
+  /** Every library call goes through this one throttle, so concurrent tool calls cannot burst. */
+  private readonly throttle: Throttle;
   private readonly statePath: string;
   private loaded: LoadedRegistration | null = null;
   private configError: Error | null = null;
@@ -123,6 +136,7 @@ export class AlexaClient {
     this.refresh = opts.refresh ?? refreshWithCookieLib;
     this.now = opts.now ?? Date.now;
     this.fetchImpl = opts.fetchImpl;
+    this.throttle = createThrottle({ minIntervalMs: opts.minIntervalMs ?? MIN_REQUEST_INTERVAL_MS });
     this.statePath = registrationStatePath(this.env);
     try {
       this.loaded = loadRegistration(this.env);
@@ -231,11 +245,15 @@ export class AlexaClient {
     current?.then((s) => s.stop()).catch(() => {});
   }
 
-  /** Run one library call, translating auth failures into an actionable error. */
+  /**
+   * Run one library call, in its turn on the throttle, translating auth
+   * failures into an actionable error. Nothing is retried here: a call Amazon
+   * answered with HTTP 429 fails like any other.
+   */
   private async call<T>(method: string, ...args: unknown[]): Promise<T> {
     const session = await this.ensure();
     try {
-      return await session.call<T>(method, ...args);
+      return await this.throttle(() => session.call<T>(method, ...args));
     } catch (err) {
       const message = messageOf(err);
       if (AUTH_FAILURE.test(message)) {

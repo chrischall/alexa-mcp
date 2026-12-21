@@ -170,6 +170,8 @@ async function setup(handlers: Handlers = HANDLERS, registration: string | null 
   const remote = fakeRemote(handlers);
   const fetchImpl = (async () => new Response(JSON.stringify(REGISTER_OK), { status: 200 })) as unknown as typeof fetch;
   const client = new AlexaClient({
+    // Scripted calls: request pacing has its own suite (pacing.test.ts).
+    minIntervalMs: 0,
     env: { HOME: dir, ALEXA_STATE_DIR: dir, ALEXA_REGISTRATION: registration ?? undefined },
     factory: remote.factory,
     refresh: async (r) => ({ ...r, csrf: 'c', localCookie: 'csrf=c' }),

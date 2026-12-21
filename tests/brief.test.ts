@@ -93,6 +93,8 @@ async function read(things: Thing[], args: Record<string, unknown> = {}) {
     },
   });
   const client = new AlexaClient({
+    // Scripted calls: request pacing has its own suite (pacing.test.ts).
+    minIntervalMs: 0,
     env: { HOME: dir, ALEXA_STATE_DIR: dir, ALEXA_REGISTRATION: JSON.stringify(REGISTRATION) },
     factory: remote.factory,
     refresh: async (r) => ({ ...r, csrf: 'c', localCookie: 'csrf=c' }),
