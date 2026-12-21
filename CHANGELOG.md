@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/chrischall/alexa-mcp/compare/v0.5.0...v0.6.0) (2026-12-21)
+
+
+### Features
+
+* **smart-home:** let a host switch lights, plugs and fans on or off ([#56](https://github.com/chrischall/alexa-mcp/issues/56)) ([b47b5a7](https://github.com/chrischall/alexa-mcp/commit/b47b5a76c0294141ff2608adc626fdeac36005ee))
+
 ## [0.5.0](https://github.com/chrischall/alexa-mcp/compare/v0.4.1...v0.5.0) (2026-12-18)
 
 
