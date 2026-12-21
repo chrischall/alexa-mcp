@@ -84,6 +84,8 @@ When both `ALEXA_REGISTRATION` and the state file are present, whichever has the
 
 `mint.yaml` describes the server to [mcp-host](https://github.com/chrischall/mcp-host): one child per user (`identity.perUserChild`), a two-step `auth.flow` (begin → sign in on amazon.com → paste the address), and the registration persists in each user's data dir.
 
+At start the server lists the smart-home devices once (5 s at most). When that works, `alexa_control_smart_home` publishes the names of the lights, plugs, switches and fans that turn on and off as its `target` enum, and a `switch` hint in `_meta.mint` so a host can build the on/off call. Locks, doors, garages, gates, alarms, scenes and groups are left out on purpose. A failed listing, or a name two entities share, publishes neither; the tool works by name or id either way.
+
 ## Development
 
 ```sh

@@ -159,7 +159,23 @@ export const singleSetpoint = (value: number, scale: TempScale) => ({
 });
 export const modeCommand = (mode: string) => ({ action: 'setThermostatMode', 'thermostatMode.value': mode });
 
-export function registerSmartHomeTools(server: McpServer, client: AlexaClient): void {
+/**
+ * `switches`: the plain on/off devices listed at start (`loadSwitchLabels`), or
+ * undefined when they could not be. With a list, `target` publishes it as an
+ * enum (through `.meta`, so zod still takes a scene, a group or an id) and the
+ * tool carries a `switch` hint; without one, neither.
+ */
+export function registerSmartHomeTools(server: McpServer, client: AlexaClient, switches?: readonly string[]): void {
+  const CONTROL_ALIASES = ['lights', 'lamp', 'plug', 'switch', 'fan', 'scene', 'brightness', 'light colour'];
+  const targetBase = z.string().min(1);
+  const target = switches
+    ? targetBase
+        .describe(
+          'Device, group or scene name (or id) from alexa_list_smart_home. The names listed here are the lights, plugs, ' +
+            'switches and fans that turn on and off; a group, a scene or an id is accepted too.',
+        )
+        .meta({ enum: [...switches] })
+    : targetBase.describe('Device, group or scene name (or id) from alexa_list_smart_home.');
   server.registerTool(
     'alexa_list_smart_home',
     {
@@ -199,9 +215,12 @@ export function registerSmartHomeTools(server: McpServer, client: AlexaClient): 
       // Every action here has an inverse in this set (on/off, brightness, colour). Security-reducing actions
       // (unlock, open a garage door) live on their own destructive tools, alexa_lock and alexa_garage_door.
       annotations: toolAnnotations({ readOnly: false, destructive: false, openWorld: true }),
-      _meta: homeMeta('turn-on-off', { aliases: ['lights', 'lamp', 'plug', 'switch', 'fan', 'scene', 'brightness', 'light colour'] }),
+      _meta: homeMeta('turn-on-off', {
+        aliases: CONTROL_ALIASES,
+        switch: switches ? { target: 'target', state: 'action', on: 'turnOn', off: 'turnOff' } : undefined,
+      }),
       inputSchema: z.object({
-        target: z.string().min(1).describe('Device, group or scene name (or id) from alexa_list_smart_home.'),
+        target,
         action: z.enum(SMART_HOME_ACTIONS).describe('What to do.'),
         brightness: z.number().int().min(0).max(100).optional().describe('Required for setBrightness: 0–100.'),
         colorName: z
