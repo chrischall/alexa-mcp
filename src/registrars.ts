@@ -19,18 +19,29 @@ import { registerSmartHomeTools } from './tools/smarthome.js';
 import { registerSpeechTools } from './tools/speech.js';
 import { registerVacationTools } from './tools/vacation.js';
 
-export const TOOL_REGISTRARS: ToolRegistrar<AlexaClient>[] = [
-  registerHealthcheckTools,
-  registerSessionTools,
-  registerLoginTools,
-  registerDeviceTools,
-  registerSpeechTools,
-  registerActionTools,
-  registerSettingsTools,
-  registerRoutineTools,
-  registerSmartHomeTools,
-  registerVacationTools,
-  registerModeTools,
-  registerListTools,
-  registerNotificationTools,
-];
+/**
+ * The tool surface. `switches` are the plain on/off devices listed at start
+ * (`loadSwitchLabels`); undefined serves alexa_control_smart_home with no
+ * device list and no `switch` hint.
+ */
+export function toolRegistrars(switches?: readonly string[]): ToolRegistrar<AlexaClient>[] {
+  const registerSmartHome: ToolRegistrar<AlexaClient> = (server, client) => registerSmartHomeTools(server, client, switches);
+  return [
+    registerHealthcheckTools,
+    registerSessionTools,
+    registerLoginTools,
+    registerDeviceTools,
+    registerSpeechTools,
+    registerActionTools,
+    registerSettingsTools,
+    registerRoutineTools,
+    registerSmartHome,
+    registerVacationTools,
+    registerModeTools,
+    registerListTools,
+    registerNotificationTools,
+  ];
+}
+
+/** The surface with no device list, as a server whose start-up listing failed serves it. */
+export const TOOL_REGISTRARS: ToolRegistrar<AlexaClient>[] = toolRegistrars();

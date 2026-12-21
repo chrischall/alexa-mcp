@@ -8,7 +8,8 @@
 
 import { messageOf, runMcp } from '@chrischall/mcp-utils';
 import { client } from './client.js';
-import { TOOL_REGISTRARS } from './registrars.js';
+import { toolRegistrars } from './registrars.js';
+import { loadSwitchLabels } from './tools/switches.js';
 import { VERSION } from './version.js';
 
 if (process.argv[2] === 'login') {
@@ -21,11 +22,16 @@ if (process.argv[2] === 'login') {
     process.exit(1);
   }
 } else {
+  // The plain on/off devices are listed ONCE, before serving, so
+  // alexa_control_smart_home can publish them and its `switch` hint. A failed
+  // or slow listing (not signed in yet, at install time) publishes neither,
+  // and every tool still works by name or id.
+  const switches = await loadSwitchLabels(client);
   await runMcp({
     name: 'alexa-mcp',
     version: VERSION,
     banner: '[alexa-mcp] This project was developed and is maintained by AI. Use at your own discretion.',
     deps: client,
-    tools: TOOL_REGISTRARS,
+    tools: toolRegistrars(switches),
   });
 }
