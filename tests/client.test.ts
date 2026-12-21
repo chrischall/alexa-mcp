@@ -19,7 +19,8 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function make(handlers = {}, opts: { refresh?: Refresher; now?: () => number } = {}) {
   const remote = fakeRemote(handlers);
   const refresh = opts.refresh ?? vi.fn<Refresher>(async (r) => ({ ...r, tokenDate: Date.now(), loginCookie: 'fresh' }));
-  const client = new AlexaClient({ env, factory: remote.factory, refresh, now: opts.now });
+  // Scripted calls: request pacing has its own suite (pacing.test.ts).
+  const client = new AlexaClient({ env, factory: remote.factory, refresh, now: opts.now, minIntervalMs: 0 });
   return { client, remote, refresh };
 }
 
