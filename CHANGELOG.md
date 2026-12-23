@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.2](https://github.com/chrischall/alexa-mcp/compare/v0.6.1...v0.6.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#63](https://github.com/chrischall/alexa-mcp/issues/63)) ([795e496](https://github.com/chrischall/alexa-mcp/commit/795e496021d71230f5fcffbbd8a9c096dc1cbe9b))
+* **deps:** bump the MCP SDK to 2.6.0 ([#65](https://github.com/chrischall/alexa-mcp/issues/65)) ([a1827b3](https://github.com/chrischall/alexa-mcp/commit/a1827b372892d5ae0b30726edff28879925ff430))
+
 ## [0.6.1](https://github.com/chrischall/alexa-mcp/compare/v0.6.0...v0.6.1) (2026-12-21)
 
 
